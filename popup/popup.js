@@ -71,3 +71,19 @@ chrome.runtime.onMessage.addListener(function (request, sender, sendResponse) {
     window.close();
   }
 });
+
+$(document).on("click", "#cron-sync-order", function () {
+  const $btn = $(this);
+  $btn.addClass("loader");
+  chrome.runtime.sendMessage({ message: "cronSyncOrderNow" }, () => {
+    $btn.removeClass("loader");
+  });
+});
+
+$(document).on("click", "#cron-update-tracking", function () {
+  const $btn = $(this);
+  $btn.addClass("loader");
+  chrome.runtime.sendMessage({ message: "cronUpdateTrackingNow" }, () => {
+    $btn.removeClass("loader");
+  });
+});

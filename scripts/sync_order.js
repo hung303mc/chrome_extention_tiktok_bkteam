@@ -401,51 +401,62 @@ chrome.runtime.onMessage.addListener(async function (req, sender, res) {
 
       const isAuto = await getStorage("_mb_auto");
       const autoKey = await getStorage(mbApi);
-      // mb_tiktok_orders = data;
+      const autoMode = (await getStorage("_mb_auto_mode")) || "sync_and_tracking";
+      const forceReset = await getStorage("_mb_auto_force_reset");
+      if (forceReset) {
+        localStorage.removeItem("syncCompleted");
+        localStorage.removeItem("syncStatus");
+        await setStorage("_mb_auto_force_reset", false);
+      }
+
       if (isAuto && autoKey) {
-        // Kiểm tra nếu lần đầu tiên sync
-        if (!localStorage.getItem('syncCompleted')) {
-          // Nếu chưa sync, thực hiện click nút Sync Order
+        if (autoMode === "tracking") {
+          if ($(`#add_tracking tbody tr`).length == 0) {
+            await setStorage("_mb_auto", false);
+            await setStorage("_mb_auto_mode", null);
+            localStorage.setItem("syncStatus", "done");
+            return;
+          }
+
+          $("button.tablinks[data-name='add_tracking']").trigger("click");
+          setTimeout(() => {
+            $("#btn-add-tracking").trigger("click");
+          }, 1000);
+          return;
+        }
+
+        if (!localStorage.getItem("syncCompleted")) {
           console.log("First time syncing orders. Clicking Sync Order.");
-          // Đợi 5 giây trước khi click nút "Sync Order"
           setTimeout(() => {
             console.log("Clicking Sync Order after 1 second.");
-            $(".om-addon #not_synced #sync-order").trigger('click');
-            localStorage.setItem('syncCompleted', 'true');  // Lưu trạng thái đã sync vào localStorage
-          }, 5000);  // Đợi 5 giây trước khi click nút Sync Order
+            $(".om-addon #not_synced #sync-order").trigger("click");
+            localStorage.setItem("syncCompleted", "true");
+          }, 5000);
         } else {
-          localStorage.removeItem('syncCompleted');
+          localStorage.removeItem("syncCompleted");
 
-          // Kiểm tra nếu không có tracking trong tbody thì đặt syncStatus là 'done'
+          if (autoMode === "sync") {
+            await setStorage("_mb_auto", false);
+            await setStorage("_mb_auto_mode", null);
+            localStorage.setItem("syncStatus", "done");
+            return;
+          }
+
           if ($(`#add_tracking tbody tr`).length == 0) {
             console.log("No tracking data found in tbody. Setting syncStatus to 'done'.");
             await setStorage("_mb_auto", false);
-            localStorage.setItem('syncStatus', 'done');
+            await setStorage("_mb_auto_mode", null);
+            localStorage.setItem("syncStatus", "done");
           } else {
-            // Nếu có tracking, trước tiên cần click vào tab "Add Tracking"
             console.log("Clicking on the 'Add Tracking' tab to reveal the button.");
-
-            // Giả lập click vào tab chứa Add Tracking
             $("button.tablinks[data-name='add_tracking']").trigger("click");
-
-            // Đợi một chút để tab được mở (ví dụ 1 giây)
             setTimeout(() => {
-              // Sau khi tab mở, click vào nút Add Tracking
               console.log("Tab opened, clicking on the 'Add Tracking' button.");
               $("#btn-add-tracking").trigger("click");
-            }, 1000);  // Đợi 1 giây trước khi click vào nút
+            }, 1000);
           }
         }
         return;
-        chrome.runtime.sendMessage({
-          message: "autoSyncOrderToMB",
-          domain: window.location.origin,
-          // currentPage: currentPage,
-          data: {
-            apiKey: autoKey,
-            orders: data?.orders,
-          },
-        });
       }
     });
 
@@ -482,6 +493,13 @@ chrome.runtime.onMessage.addListener(async function (req, sender, res) {
     // console.log("Dispatching event: mb_sync_done");
     // const event = new CustomEvent("mb_sync_done");
     // window.dispatchEvent(event);
+    const autoMode = (await getStorage("_mb_auto_mode")) || "sync_and_tracking";
+    if (autoMode === "sync") {
+      await setStorage("_mb_auto", false);
+      await setStorage("_mb_auto_mode", null);
+      localStorage.setItem("syncStatus", "done");
+    }
+
   }
 });
 
@@ -598,6 +616,9 @@ window.addEventListener("mb_sync_now", async (event) => {
     await setStorage("_mb_auto", true);
     // await setStorage("_mb_auto_key", event?.detail?.mb_api?.tiktok);
     // await setStorage(mbApi, event?.detail?.mb_api?.tiktok);
+    await setStorage("_mb_auto_mode", "sync_and_tracking");
+    await setStorage("_mb_auto_force_reset", true);
+
     chrome.runtime.sendMessage({
       message: "autoReady",
       domain: window.location.origin,
@@ -639,29 +660,66 @@ $(document).on("click", "#sync-order", async function () {
   if (orders.length == 0) {
     notifyError("Order not found.");
 
-    if(isAuto){
-      localStorage.removeItem('syncCompleted');
-
-      // Kiểm tra nếu không có tracking trong tbody thì đặt syncStatus là 'done'
-      if ($(`#add_tracking tbody tr`).length == 0) {
-        console.log("No tracking data found in tbody. Setting syncStatus to 'done'.");
-        await setStorage("_mb_auto", false);
-        localStorage.setItem('syncStatus', 'done');
-      } else {
-        // Nếu có tracking, trước tiên cần click vào tab "Add Tracking"
-        console.log("Clicking on the 'Add Tracking' tab to reveal the button.");
-
-        // Giả lập click vào tab chứa Add Tracking
-        $("button.tablinks[data-name='add_tracking']").trigger("click");
-
-        // Đợi một chút để tab được mở (ví dụ 1 giây)
-        setTimeout(() => {
-          // Sau khi tab mở, click vào nút Add Tracking
-          console.log("Tab opened, clicking on the 'Add Tracking' button.");
-          $("#btn-add-tracking").trigger("click");
-        }, 1000);  // Đợi 1 giây trước khi click vào nút
-      }
+    const isAuto = await getStorage("_mb_auto");
+    const autoKey = await getStorage(mbApi);
+    const autoMode = (await getStorage("_mb_auto_mode")) || "sync_and_tracking";
+    const forceReset = await getStorage("_mb_auto_force_reset");
+    if (forceReset) {
+      localStorage.removeItem("syncCompleted");
+      localStorage.removeItem("syncStatus");
+      await setStorage("_mb_auto_force_reset", false);
     }
+
+    if (isAuto && autoKey) {
+      if (autoMode === "tracking") {
+        if ($(`#add_tracking tbody tr`).length == 0) {
+          await setStorage("_mb_auto", false);
+          await setStorage("_mb_auto_mode", null);
+          localStorage.setItem("syncStatus", "done");
+          return;
+        }
+
+        $("button.tablinks[data-name='add_tracking']").trigger("click");
+        setTimeout(() => {
+          $("#btn-add-tracking").trigger("click");
+        }, 1000);
+        return;
+      }
+
+      if (!localStorage.getItem("syncCompleted")) {
+        console.log("First time syncing orders. Clicking Sync Order.");
+        setTimeout(() => {
+          console.log("Clicking Sync Order after 1 second.");
+          $(".om-addon #not_synced #sync-order").trigger("click");
+          localStorage.setItem("syncCompleted", "true");
+        }, 5000);
+      } else {
+        localStorage.removeItem("syncCompleted");
+
+        if (autoMode === "sync") {
+          await setStorage("_mb_auto", false);
+          await setStorage("_mb_auto_mode", null);
+          localStorage.setItem("syncStatus", "done");
+          return;
+        }
+
+        if ($(`#add_tracking tbody tr`).length == 0) {
+          console.log("No tracking data found in tbody. Setting syncStatus to 'done'.");
+          await setStorage("_mb_auto", false);
+          await setStorage("_mb_auto_mode", null);
+          localStorage.setItem("syncStatus", "done");
+        } else {
+          console.log("Clicking on the 'Add Tracking' tab to reveal the button.");
+          $("button.tablinks[data-name='add_tracking']").trigger("click");
+          setTimeout(() => {
+            console.log("Tab opened, clicking on the 'Add Tracking' button.");
+            $("#btn-add-tracking").trigger("click");
+          }, 1000);
+        }
+      }
+      return;
+    }
+
     return;
   }
   $(this).addClass("loader");

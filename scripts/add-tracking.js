@@ -138,10 +138,11 @@ $(document).on("click", ADD_TRACKING_BTN, async function () {
 
   $(this).removeClass("loader");
   const isAuto = await getStorage("_mb_auto");
-  if(isAuto) {
+  if (isAuto) {
     await setStorage("_mb_auto", false);
+    await setStorage("_mb_auto_mode", null);
     console.log("addTrackingComplete. Setting syncStatus to 'done'.");
-    localStorage.setItem('syncStatus', 'done');
+    localStorage.setItem("syncStatus", "done");
   }
 
   // Gửi thông điệp đến background.js với thông tin orderId và tracking

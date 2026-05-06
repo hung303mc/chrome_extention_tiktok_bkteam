@@ -101,3 +101,14 @@ label {
       transform: rotate(360deg);
    }
 }
+
+.wrap-btn-cron {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.wrap-btn-cron .om-btn {
+  width: 100%;
+}

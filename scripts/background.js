@@ -6,6 +6,56 @@ console.log("===> Debug: Background script loaded");
 let currentAutoApiKey = null;
 let doingAuto = false;
 let doingAutoSyncing = false;
+
+// === CRON SCHEDULE ===
+const CRON_SCHEDULES = [
+  { name: "cron_sync_order_06", hour: 6, minute: 0, mode: "sync" },
+  { name: "cron_sync_order_12", hour: 12, minute: 0, mode: "sync" },
+  { name: "cron_update_tracking_0615", hour: 6, minute: 15, mode: "tracking" },
+  { name: "cron_update_tracking_1215", hour: 12, minute: 15, mode: "tracking" },
+];
+
+const getNextAlarmTime = (hour, minute) => {
+  const now = new Date();
+  const next = new Date();
+  next.setHours(hour, minute, 0, 0);
+  if (next.getTime() <= now.getTime()) {
+    next.setDate(next.getDate() + 1);
+  }
+  return next.getTime();
+};
+
+const scheduleCronAlarms = () => {
+  chrome.alarms.clearAll(() => {
+    CRON_SCHEDULES.forEach((item) => {
+      chrome.alarms.create(item.name, {
+        when: getNextAlarmTime(item.hour, item.minute),
+        periodInMinutes: 24 * 60,
+      });
+    });
+  });
+};
+
+const runCron = async (mode) => {
+  await chrome.storage.local.set({
+    _mb_auto: true,
+    _mb_auto_mode: mode, // "sync" | "tracking" | "sync_and_tracking"
+    _mb_auto_force_reset: true,
+  });
+  maybeOpenURL();
+};
+
+chrome.alarms.onAlarm.addListener((alarm) => {
+  if (!alarm?.name) return;
+  if (alarm.name.startsWith("cron_sync_order")) runCron("sync");
+  if (alarm.name.startsWith("cron_update_tracking")) runCron("tracking");
+});
+
+chrome.runtime.onStartup.addListener(() => {
+  scheduleCronAlarms();
+});
+
+
 const ATTRIBUTES = {
   COLOR: new Set([
     "Black",
@@ -978,6 +1028,19 @@ chrome.runtime.onMessage.addListener(async (req, sender, sendResponse) => {
     sendToContentScript("listedSaveApiKey", null);
   }
 
+  if (message === "cronSyncOrderNow") {
+    sendResponse({ message: "received" });
+    runCron("sync");
+    return;
+  }
+
+  if (message === "cronUpdateTrackingNow") {
+    sendResponse({ message: "received" });
+    runCron("tracking");
+    return;
+  }
+
+
   if (message === "autoReady") {
     if (doingAuto) {
       return;
@@ -1024,6 +1087,10 @@ chrome.runtime.onMessage.addListener(async (req, sender, sendResponse) => {
   }
 });
 
-chrome.runtime.onInstalled.addListener(maybeOpenURL);
+chrome.runtime.onInstalled.addListener(() => {
+  scheduleCronAlarms();
+  maybeOpenURL();
+});
+
 
 // tiktokapi-c5b3660c-37d6-44ff-b33b-f9b667b6163b
