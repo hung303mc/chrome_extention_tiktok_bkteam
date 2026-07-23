@@ -9,9 +9,18 @@ const BTN_ADD_TRACKING = 'div[data-log_click_for="arrange_shipment"] button';
 const ORDER_ID_NUMBER = "tr a .order_id_number";
 const INPUT_TRACKING_ID = "input[placeholder='Enter tracking ID']";
 const INPUT_SHIPPING_PROVIDER = "input[placeholder='Select shipping provider']";
-const CARRIER_OPTION = '.theme-arco-trigger li[role="option"]';
+// Tiktok đổi markup dropdown khá thường xuyên => gom nhiều selector ứng viên
+const CARRIER_OPTION = [
+  '.theme-arco-trigger li[role="option"]',
+  '.theme-arco-select-popup li[role="option"]',
+  '.theme-arco-trigger [role="option"]',
+  ".theme-arco-trigger .theme-arco-select-option",
+  '[role="listbox"] [role="option"]',
+].join(", ");
 const BTN_CONFIRM = 'button[data-log_click_for="confirm_shipment"]';
 const BTN_MANAGE_ORDER = 'button[data-log_click_for="go_to_order_list"]';
+// giao diện mới dùng nút `Submit N package(s)` thay cho `confirm_shipment`
+const CONFIRM_TEXT_PATTERN = /^(submit|confirm)/i;
 
 const ADD_TRACKING_MSG = {
   base: "Add Trackings",
@@ -24,6 +33,7 @@ const ERR_MSG = {
   carrier: "Could not detect carrier from tracking.",
   trackingId: "Input Tracking ID not found.",
   btnConfirm: "Could not found button Add tracking info.",
+  btnManageOrder: "Could not back to order list.",
 };
 
 // ==== EVENTS =====
@@ -335,30 +345,19 @@ const executeAddTracking = async ({ orderId, tracking, carrier = "" }) => {
   //  $select.dispatchEvent(carrierEvent);
   await sleep(3000);
 
-  let carrierSelected;
-  // for (let attempt = 0; attempt < 3; attempt++) {
-  //   // Kiểm tra nếu TikTok đã chọn hãng vận chuyển tự động
-  //   carrierSelected = $(INPUT_SHIPPING_PROVIDER).val(); // Lấy giá trị của hãng vận chuyển đã được chọn
-  //
-  //   if (carrierSelected) {
-  //     break; // Nếu TikTok đã tự động thêm carrier, thoát vòng lặp
-  //   }
-  //
-  //   // Nếu TikTok chưa tự động chọn carrier, xóa tracking cũ và thêm lại
-  //   inputTrackingId.focus();
-  //   inputTrackingId.val(""); // Xóa tracking hiện tại
-  //   await sleep(500); // Chờ một chút để hệ thống nhận diện
-  //   document.execCommand("insertText", false, tracking); // Thêm lại tracking
-  //   inputTrackingId.blur();
-  //   await sleep(2000);
-  //
-  //   // Kích hoạt phím Tab để kích hoạt hệ thống
-  //   triggerTabKey();
-  //   await sleep(10000); // Chờ 10 giây
-  // }
+  // Tiktok tự nhận diện carrier từ tracking number sau khi nhập + Tab.
+  // Đọc lại giá trị đó trước, chỉ chọn tay khi ô còn trống.
+  let carrierSelected = "";
+  for (let attempt = 0; attempt < 5; attempt++) {
+    carrierSelected = ($(INPUT_SHIPPING_PROVIDER).val() || "").trim();
+    if (carrierSelected) break;
+    await sleep(1000);
+  }
 
-  // Nếu sau 3 lần vẫn không có carrier, thêm carrier manually
-  if (!carrierSelected) { // Nếu không có hãng vận chuyển nào được chọn
+  if (carrierSelected) {
+    console.log("Carrier auto-detected by Tiktok:", carrierSelected);
+  } else {
+    // Tiktok không tự nhận được => mở dropdown chọn tay
     $(INPUT_SHIPPING_PROVIDER).trigger("click");
     await sleep(3000);
 
@@ -374,35 +373,39 @@ const executeAddTracking = async ({ orderId, tracking, carrier = "" }) => {
       await sleep(1000);
     }
 
-    for (let i = 1; i <= $(CARRIER_OPTION).length; i++) {
-      const opt = $(`${CARRIER_OPTION}:nth-child(${i})`);
-      if (!opt || !opt.text()) continue;
+    const options = $(CARRIER_OPTION);
+    let matched = null;
+    for (let i = 0; i < options.length; i++) {
+      const opt = options.eq(i);
+      const text = (opt.text() || "").trim();
+      if (!text) continue;
 
-      if (opt.text() !== carrierCode) {
-        $(opt).attr("aria-selected", "");
-        $(opt).removeClass("theme-arco-select-option-selected");
-      } else {
-        $(opt).attr("aria-selected", "true");
-        $(opt).addClass("theme-arco-select-option-selected");
-        $(INPUT_TRACKING_ID).val(carrierCode);
-
-        $(opt).trigger("click");
-        await sleep(3000);
-
-        // Sau khi thêm carrier manual, nhập lại tracking number
-        inputTrackingId.focus();
-        inputTrackingId.val("");
-        document.execCommand("insertText", false, tracking);
-        inputTrackingId.blur();
-        await sleep(2000);
-
-        // Kích hoạt phím Enter để kích hoạt hệ thống
-        triggerTabKey();
-        await sleep(2000);
+      if (text.toLowerCase() === carrierCode.toLowerCase()) {
+        matched = opt;
+        break;
       }
     }
+
+    if (!matched) {
+      notifyError(ERR_MSG.carrier);
+      return;
+    }
+
+    matched.trigger("click");
+    await sleep(3000);
+
+    // Sau khi chọn carrier manual, nhập lại tracking number
+    inputTrackingId.focus();
+    inputTrackingId.val("");
+    document.execCommand("insertText", false, tracking);
+    inputTrackingId.blur();
+    await sleep(2000);
+
+    triggerTabKey();
+    await sleep(2000);
   }
 
+  let btnConfirm = null;
   let countBtnCf = 0;
   while (true) {
     if (countBtnCf === 30) {
@@ -410,13 +413,16 @@ const executeAddTracking = async ({ orderId, tracking, carrier = "" }) => {
       return;
     }
 
-    if ($(BTN_CONFIRM).length > 0) break;
+    btnConfirm = findConfirmButton();
+    if (btnConfirm.length > 0) break;
 
     countBtnCf += 1;
     await sleep(3000);
   }
 
-  $(BTN_CONFIRM).trigger("click");
+  console.log("Clicking submit button:", btnConfirm.eq(0).text().trim());
+  btnConfirm.eq(0).trigger("click");
+  await sleep(3000);
 
   // show response success
   $(`#add_tracking tr[data-order-id="${orderId}"]`).remove();
@@ -428,21 +434,39 @@ const executeAddTracking = async ({ orderId, tracking, carrier = "" }) => {
   notifySuccess("Add tracking success.");
   await sleep(1000);
 
+  // Sau khi submit, Tiktok có thể tự quay về danh sách order, hoặc hiện màn
+  // hình thành công kèm nút `Manage orders`. Chờ 1 trong 2.
   let countBtnManageOrder = 0;
   while (true) {
-    if (countBtnManageOrder === 30) {
+    if ($(BTN_MANAGE_ORDER).length > 0) {
+      $(BTN_MANAGE_ORDER).eq(0).trigger("click");
+      break;
+    }
+
+    // đã tự về danh sách order => không cần bấm gì thêm
+    if ($(BTN_ADD_TRACKING).length > 0) break;
+
+    if (countBtnManageOrder === 20) {
       notifyError(ERR_MSG.btnManageOrder);
       return;
     }
-
-    if ($(BTN_MANAGE_ORDER).length > 0) break;
 
     countBtnManageOrder += 1;
     await sleep(3000);
   }
 
-  $(BTN_MANAGE_ORDER).trigger("click");
   await sleep(1000);
+};
+
+// Ưu tiên selector cũ, không có thì dò nút theo text (`Submit 1 package`...)
+const findConfirmButton = () => {
+  const byAttr = $(BTN_CONFIRM).filter(":visible");
+  if (byAttr.length > 0) return byAttr;
+
+  return $("button:visible").filter(function () {
+    if (this.disabled) return false;
+    return CONFIRM_TEXT_PATTERN.test(($(this).text() || "").trim());
+  });
 };
 
 const triggerTabKey = () => {
